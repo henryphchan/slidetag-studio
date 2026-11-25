@@ -1,0 +1,231 @@
+import { SLOT_BUDGET, SIZE } from './protocol.js';
+import { fit, previewData, toB64, fromB64 } from './render.js';
+import { Tag, supported } from './ble.js';
+import { TEMPLATES, BLANK } from './templates.js';
+import { dayData } from './data.js';
+import { MODELS, writeSlide } from './claude.js';
+
+const COUNT = 12;
+const $ = (s) => document.querySelector(s);
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast('Could not save: storage is full'); } },
+};
+
+const DEFAULTS = { owner: '', label: 'MY CAR KEYS', place: '', lat: null, lon: null, method: 'MoonsightingCommittee', madhab: 'shafi',
+  hijriAdjust: 0, film: true, apiKey: '', model: 'claude-opus-5-5', effort: 'medium', style: '', chunk: 180 };
+let settings = { ...DEFAULTS, ...store.get('sts.settings', {}) };
+let slots = store.get('sts.slots', null) || Array.from({ length: COUNT }, (_, i) => ({ code: (TEMPLATES[i] || {}).code || BLANK, name: (TEMPLATES[i] || {}).name || 'Empty' }));
+let current = 0, day = 'today', facts = null, busy = false;
+const photos = {}; // slot -> ImageBitmap (rebuilt from stored data URLs)
+
+function toast(text) {
+  const t = $('#toast'); t.textContent = text; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3200);
+}
+const save = () => store.set('sts.slots', slots);
+
+function dayDate() {
+  const d = new Date(); d.setHours(12, 0, 0, 0);
+  if (day === 'tomorrow') d.setDate(d.getDate() + 1);
+  else if (/^\d{4}-\d\d-\d\d$/.test(day)) return new Date(day + 'T12:00:00');
+  return d;
+}
+
+// ---------- rendering ----------
+function runCode(code, data, caption) {
+  return new Promise((resolve, reject) => {
+    const w = new Worker('js/runner-worker.js');
+    const timer = setTimeout(() => { w.terminate(); reject(new Error('The slide code took too long (over 10 s).')); }, 10000);
+    w.onmessage = ({ data: m }) => { clearTimeout(timer); w.terminate(); m.ok ? resolve(m) : reject(new Error(m.error.split('\n')[0])); };
+    w.onerror = (e) => { clearTimeout(timer); w.terminate(); reject(new Error(e.message || 'Slide code crashed')); };
+    w.postMessage({ code, data, caption });
+  });
+}
+
+async function render(i) {
+  const s = slots[i];
+  const data = { ...facts, slot: i + 1, total: COUNT, film: settings.film, photo: photos[i] || null };
+  const out = await runCode(s.code, data, s.caption);
+  const r = fit(new Uint8ClampedArray(out.art), new Uint8ClampedArray(out.ink), out.dither || {});
+  s.idx = toB64(r.idx); s.size = r.size; s.fits = r.fits; s.caption = out.caption; s.error = null;
+  save();
+  return r;
+}
+
+async function renderSafe(i) {
+  try { await render(i); } catch (e) { slots[i].error = e.message; save(); }
+  drawThumb(i); if (i === current) drawEditor();
+}
+
+function paint(canvas, idxB64) {
+  const ctx = canvas.getContext('2d');
+  if (!idxB64) { ctx.fillStyle = '#15121a'; ctx.fillRect(0, 0, SIZE, SIZE); return; }
+  ctx.putImageData(previewData(fromB64(idxB64), ctx.createImageData(SIZE, SIZE)), 0, 0);
+}
+
+// ---------- film strip ----------
+function buildStrip() {
+  const strip = $('#strip'); strip.innerHTML = '';
+  slots.forEach((s, i) => {
+    const b = document.createElement('button');
+    b.className = 'frame'; b.dataset.i = i;
+    b.innerHTML = `<canvas width="${SIZE}" height="${SIZE}"></canvas><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="kb"></span>`;
+    b.onclick = () => { current = i; selectFrame(); drawEditor(); };
+    strip.appendChild(b);
+    drawThumb(i);
+  });
+  selectFrame();
+}
+function drawThumb(i) {
+  const f = $(`#strip .frame[data-i="${i}"]`); if (!f) return;
+  paint(f.querySelector('canvas'), slots[i].idx);
+  const kb = f.querySelector('.kb'), s = slots[i];
+  kb.textContent = s.error ? '!' : s.size ? `${(s.size / 1000).toFixed(1)}K` : '';
+  f.classList.toggle('bad', !!s.error || s.fits === false);
+}
+function selectFrame() {
+  document.querySelectorAll('#strip .frame').forEach((f) => f.classList.toggle('on', +f.dataset.i === current));
+  $(`#strip .frame[data-i="${current}"]`)?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+}
+
+// ---------- editor ----------
+function drawEditor() {
+  const s = slots[current];
+  paint($('#big'), s.idx);
+  $('#slotName').textContent = `Frame ${String(current + 1).padStart(2, '0')} · ${s.name || 'Custom'}`;
+  const pct = Math.min(100, ((s.size || 0) / SLOT_BUDGET) * 100);
+  $('#meterFill').style.width = `${pct}%`;
+  $('#meter').classList.toggle('over', s.fits === false);
+  $('#meterText').textContent = s.size ? `${(s.size / 1000).toFixed(1)} of ${(SLOT_BUDGET / 1000).toFixed(1)} KB` : '';
+  $('#err').textContent = s.error || '';
+  $('#code').value = s.code;
+  $('#prompt').placeholder = s.prompt ? `Last: ${s.prompt}` : 'Describe this frame. e.g. "a ray-traced chrome key on a chequerboard at sunset"';
+}
+
+async function useTemplate(t) {
+  const s = slots[current];
+  s.code = t.code; s.name = t.name; s.prompt = null;
+  if (t.id === 'photo') { $('#photoInput').click(); return; }
+  await renderSafe(current);
+}
+
+async function loadPhoto(file) {
+  const img = await createImageBitmap(file);
+  const scale = Math.min(1, 480 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  const url = c.toDataURL('image/jpeg', 0.85);
+  slots[current].photo = url;
+  photos[current] = await createImageBitmap(c);
+  slots[current].name = 'Photo';
+  slots[current].code = TEMPLATES.find((t) => t.id === 'photo').code;
+  await renderSafe(current);
+}
+
+async function askClaude() {
+  const prompt = $('#prompt').value.trim();
+  if (!prompt) { toast('Describe the frame first'); return; }
+  if (!settings.apiKey) { openSettings(); toast('Add your Anthropic API key to use prompts'); return; }
+  const s = slots[current], remix = $('#remix').checked && s.code && s.code !== BLANK;
+  setBusy(true, 'Claude is designing…');
+  let chars = 0;
+  try {
+    const { code } = await writeSlide({ apiKey: settings.apiKey, model: settings.model, effort: settings.effort, style: settings.style,
+      prompt, currentCode: remix ? s.code : null, data: { ...facts, slot: current + 1, total: COUNT, photo: photos[current] || null },
+      onText: (t) => { chars += t.length; $('#busyText').textContent = `Claude is writing… ${chars} characters`; } });
+    s.code = code; s.name = 'Claude'; s.prompt = prompt;
+    $('#busyText').textContent = 'Rendering…';
+    await renderSafe(current);
+    if (!slots[current].error) $('#prompt').value = '';
+  } catch (e) { toast(e.message); }
+  setBusy(false);
+}
+
+function setBusy(on, text = '') {
+  busy = on; document.body.classList.toggle('busy', on); $('#busyText').textContent = text;
+}
+
+// ---------- day facts ----------
+async function loadFacts() {
+  facts = await dayData(dayDate(), settings);
+  $('#dayLabel').textContent = facts.dateLabel;
+}
+
+async function refreshAll() {
+  setBusy(true, 'Rendering all frames…');
+  await loadFacts();
+  for (let i = 0; i < COUNT; i++) { $('#busyText').textContent = `Rendering frame ${i + 1} of ${COUNT}…`; await renderSafe(i); }
+  setBusy(false);
+}
+
+// ---------- send ----------
+async function send() {
+  if (!supported()) { toast('No Web Bluetooth here. Open this page in Bluefy (iPhone) or Chrome.'); return; }
+  const ready = slots.map((s, i) => ({ ...s, i })).filter((s) => s.idx && !s.error && s.fits !== false && s.code !== BLANK);
+  if (!ready.length) { toast('Nothing to send yet'); return; }
+  if (!confirm(`Send ${ready.length} frame${ready.length > 1 ? 's' : ''} to the tag? This replaces every photo on it.`)) return;
+  const log = $('#log'); log.textContent = '';
+  const tag = new Tag((line) => { log.textContent += line + '\n'; log.scrollTop = log.scrollHeight; });
+  $('#sendBar').classList.add('sending');
+  try {
+    const good = await tag.sendSlideshow(ready.map((s) => ({ idx: fromB64(s.idx) })), { chunk: +settings.chunk || 180,
+      onProgress: (f, text) => { $('#progressFill').style.width = `${Math.round(f * 100)}%`; $('#sendText').textContent = text; } });
+    toast(good === ready.length ? `All ${good} frames are on your keys` : `${good} of ${ready.length} frames saved. See the log.`);
+  } catch (e) {
+    toast(e.name === 'NotFoundError' ? 'No tag chosen. Press its button and try again.' : `Send failed: ${e.message}`);
+    tag.disconnect();
+  }
+  $('#sendBar').classList.remove('sending'); $('#sendText').textContent = 'Send to keys';
+}
+
+// ---------- settings ----------
+function openSettings() {
+  const f = $('#settingsForm');
+  for (const [k, v] of Object.entries(settings)) {
+    const el = f.elements[k]; if (!el) continue;
+    if (el.type === 'checkbox') el.checked = !!v; else el.value = v ?? '';
+  }
+  $('#settings').showModal();
+}
+async function saveSettings(e) {
+  e.preventDefault();
+  const f = $('#settingsForm');
+  for (const k of Object.keys(DEFAULTS)) {
+    const el = f.elements[k]; if (!el) continue;
+    settings[k] = el.type === 'checkbox' ? el.checked : el.value === '' ? DEFAULTS[k] : el.value;
+  }
+  store.set('sts.settings', settings);
+  $('#settings').close();
+  await refreshAll();
+}
+function locate() {
+  navigator.geolocation?.getCurrentPosition((p) => {
+    const f = $('#settingsForm');
+    f.elements.lat.value = p.coords.latitude.toFixed(4); f.elements.lon.value = p.coords.longitude.toFixed(4);
+  }, () => toast('Location not available'));
+}
+
+// ---------- boot ----------
+async function boot() {
+  $('#model').innerHTML = MODELS.map((m) => `<option value="${m.id}">${m.name}</option>`).join('');
+  $('#templates').innerHTML = TEMPLATES.map((t) => `<button type="button" data-t="${t.id}">${t.name}</button>`).join('');
+  $('#templates').onclick = (e) => { const t = TEMPLATES.find((x) => x.id === e.target.dataset.t); if (t && !busy) useTemplate(t); };
+  $('#ask').onclick = () => !busy && askClaude();
+  $('#prompt').onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) askClaude(); };
+  $('#run').onclick = async () => { slots[current].code = $('#code').value; slots[current].name = 'Custom'; await renderSafe(current); };
+  $('#photoInput').onchange = (e) => e.target.files[0] && loadPhoto(e.target.files[0]);
+  $('#clear').onclick = async () => { Object.assign(slots[current], { code: BLANK, name: 'Empty', prompt: null, photo: null }); delete photos[current]; await renderSafe(current); };
+  $('#gear').onclick = openSettings;
+  $('#settingsForm').onsubmit = saveSettings;
+  $('#closeSettings').onclick = () => $('#settings').close();
+  $('#locate').onclick = locate;
+  $('#sendBar').onclick = () => !busy && send();
+  $('#day').onchange = async (e) => { day = e.target.value; await refreshAll(); };
+  if (!supported()) $('#nobt').hidden = false;
+  for (let i = 0; i < COUNT; i++) if (slots[i].photo) photos[i] = await createImageBitmap(await (await fetch(slots[i].photo)).blob());
+  buildStrip(); drawEditor();
+  if (!settings.lat) toast('Set your location in Settings for prayer times and weather');
+  await refreshAll();
+}
+boot();

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#121014">
+  <title>SlideTag Studio</title>
+  <meta name="description" content="Design twelve slides with Claude and send them to a Kodak SlideTag over Bluetooth.">
+  <link rel="stylesheet" href="styles.css">
+  <script src="vendor/adhan.umd.min.js"></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1><span>SlideTag</span> Studio</h1>
+    <label class="day">
+      <span id="dayLabel">Today</span>
+      <select id="day" aria-label="Which day the frames are for">
+        <option value="today">Today</option>
+        <option value="tomorrow">Tomorrow</option>
+      </select>
+    </label>
+    <button id="gear" class="icon" aria-label="Settings">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1l-.4-2.6h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L4.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
+    </button>
+  </header>
+
+  <p id="nobt" class="banner" hidden>This browser can't use Bluetooth. You can design here, but to send, open this page in <b>Bluefy</b> (iPhone) or <b>Chrome</b> (Mac, Android).</p>
+
+  <nav id="strip" class="strip" aria-label="Twelve frames"></nav>
+
+  <main>
+    <section class="mount">
+      <div class="mount-top"><span>ULTRACHROME</span><span>TRANSPARENCY</span></div>
+      <div class="window"><canvas id="big" width="240" height="240"></canvas><div class="spinner"></div></div>
+      <div class="mount-bottom">
+        <span id="slotName">Frame 01</span>
+        <div id="meter" class="meter" title="How full the tag's slot is"><div id="meterFill"></div></div>
+        <span id="meterText"></span>
+      </div>
+    </section>
+    <p id="err" class="err" role="alert"></p>
+
+    <section class="prompt">
+      <textarea id="prompt" rows="3" placeholder="Describe this frame"></textarea>
+      <div class="row">
+        <label class="check"><input type="checkbox" id="remix" checked> Remix this frame</label>
+        <button id="ask" class="primary">Ask Claude</button>
+      </div>
+      <p id="busyText" class="busy-text" aria-live="polite"></p>
+    </section>
+
+    <section>
+      <h2>Darkroom presets</h2>
+      <div id="templates" class="chips"></div>
+      <input type="file" id="photoInput" accept="image/*" hidden>
+    </section>
+
+    <details class="code">
+      <summary>Frame code</summary>
+      <textarea id="code" spellcheck="false" rows="14"></textarea>
+      <div class="row"><button id="clear" class="ghost">Empty frame</button><button id="run" class="ghost">Develop</button></div>
+    </details>
+
+    <details class="code">
+      <summary>Send log</summary>
+      <pre id="log"></pre>
+    </details>
+  </main>
+
+  <button id="sendBar" class="send">
+    <span class="progress"><span id="progressFill"></span></span>
+    <span id="sendText">Send to keys</span>
+  </button>
+
+  <dialog id="settings">
+    <form id="settingsForm">
+      <h2>Settings</h2>
+      <fieldset>
+        <legend>Your tag</legend>
+        <label>Name <input name="owner" placeholder="Your name" autocomplete="off"></label>
+        <label>Film edge label <input name="label" placeholder="MY CAR KEYS"></label>
+        <label class="check"><input type="checkbox" name="film"> Film frame round every slide</label>
+      </fieldset>
+      <fieldset>
+        <legend>Place, for weather and prayer times</legend>
+        <label>Place name <input name="place" placeholder="Your town"></label>
+        <div class="two">
+          <label>Latitude <input name="lat" inputmode="decimal"></label>
+          <label>Longitude <input name="lon" inputmode="decimal"></label>
+        </div>
+        <button type="button" id="locate" class="ghost">Use my location</button>
+        <div class="two">
+          <label>Prayer method
+            <select name="method">
+              <option>MoonsightingCommittee</option><option>MuslimWorldLeague</option><option>NorthAmerica</option><option>Egyptian</option>
+              <option>Karachi</option><option>UmmAlQura</option><option>Dubai</option><option>Qatar</option><option>Kuwait</option>
+              <option>Singapore</option><option>Turkey</option><option>Tehran</option>
+            </select>
+          </label>
+          <label>Asr
+            <select name="madhab"><option value="shafi">Shafi</option><option value="hanafi">Hanafi</option></select>
+          </label>
+        </div>
+        <label>Hijri date adjustment (days) <input name="hijriAdjust" type="number" min="-2" max="2" step="1"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Claude</legend>
+        <label>Anthropic API key <input name="apiKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+        <p class="note">Stored only in this browser and sent only to Anthropic. Each frame costs a few cents of API use.</p>
+        <div class="two">
+          <label>Model <select name="model" id="model"></select></label>
+          <label>Effort
+            <select name="effort"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
+          </label>
+        </div>
+        <label>House style <textarea name="style" rows="2" placeholder="e.g. 1970s Kodak adverts, no cartoons"></textarea></label>
+      </fieldset>
+      <fieldset>
+        <legend>Bluetooth</legend>
+        <label>Write size (bytes) <input name="chunk" type="number" min="20" max="512"></label>
+      </fieldset>
+      <div class="row"><button type="button" id="closeSettings" class="ghost">Cancel</button><button class="primary">Save</button></div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status"></div>
+</body>
+</html>
