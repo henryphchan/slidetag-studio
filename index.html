@@ -32,7 +32,12 @@
 
   <main>
     <section class="mount">
-      <div class="mount-top"><span>ULTRACHROME</span><span>TRANSPARENCY</span></div>
+      <div class="mount-top">
+        <span>ULTRACHROME</span><span>TRANSPARENCY</span>
+        <button id="clear" class="clear-frame" type="button" aria-label="Clear selected frame" title="Clear selected frame">
+          <span aria-hidden="true"></span>
+        </button>
+      </div>
       <div class="window"><canvas id="big" width="240" height="240"></canvas><div class="spinner"></div></div>
       <div class="mount-bottom">
         <span id="slotName">Frame 01</span>
@@ -60,7 +65,7 @@
     <details class="code">
       <summary>Frame code</summary>
       <textarea id="code" spellcheck="false" rows="14"></textarea>
-      <div class="row"><button id="clear" class="ghost">Empty frame</button><button id="run" class="ghost">Develop</button></div>
+      <div class="row"><button id="run" class="ghost" title="Render the current frame code">Develop</button></div>
     </details>
 
     <details class="code">

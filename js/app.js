@@ -371,7 +371,7 @@ async function boot() {
     if (file) loadPhoto(file);
   };
   $('#clear').onclick = async () => {
-    if (busy) return;
+    if (!canMoveSlide()) return;
     const slide = slots[current];
     Object.assign(slide, { code: BLANK, name: 'Empty', prompt: null, photo: null });
     delete slide.badge;
