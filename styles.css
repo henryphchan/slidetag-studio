@@ -119,6 +119,23 @@ dialog { border: 0; border-radius: 22px; padding: 0; width: min(560px, calc(100v
 dialog::backdrop { background: rgba(0,0,0,.6); }
 dialog form { padding: 20px 18px; display: grid; gap: 16px; }
 dialog h2 { font: 800 24px/1 var(--display); color: var(--cream); letter-spacing: .03em; margin: 0; }
+#photoCrop canvas {
+  display: block;
+  width: min(100%, 360px);
+  height: auto;
+  margin-inline: auto;
+  outline: 1px solid var(--muted);
+  touch-action: none;
+  cursor: grab;
+}
+#photoCrop canvas:focus-visible { outline: 2px solid var(--yellow); }
+#photoCrop canvas:active { cursor: grabbing; }
+#photoCrop input[type="range"] {
+  width: 100%;
+  padding: 0;
+  accent-color: var(--yellow);
+}
+#photoCrop input[type="range"]:focus-visible { outline: 2px solid var(--yellow); }
 fieldset { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px 14px; display: grid; gap: 10px; margin: 0; }
 legend { padding: 0 6px; font: 700 12px/1 var(--din); letter-spacing: .12em; text-transform: uppercase; color: var(--yellow); }
 fieldset label:not(.check) { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }

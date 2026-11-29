@@ -12,10 +12,10 @@ const FONTS = {
 const AsyncFunction = (async () => {}).constructor;
 
 // The film rebate the app can add round every slide: sprocket holes + edge print.
-function film(ctx, { label, dateLabel, slot, caption }) {
+function film(ctx, { label, dateLabel, slot, caption }, { top, bottom }) {
   ctx.save();
-  for (const y0 of [0, 220]) {
-    ctx.fillStyle = INK.black; ctx.fillRect(0, y0, W, 20);
+  for (const y0 of [0, bottom]) {
+    ctx.fillStyle = INK.black; ctx.fillRect(0, y0, W, top);
     ctx.fillStyle = INK.white;
     const hy = y0 === 0 ? 2 : y0 + 13;
     for (let x = 4; x < W; x += 14) ctx.fillRect(x, hy, 7, 5);
@@ -34,11 +34,10 @@ self.onmessage = async ({ data: msg }) => {
     const artC = new OffscreenCanvas(W, H), inkC = new OffscreenCanvas(W, H);
     const art = artC.getContext('2d', { willReadFrequently: true }), ink = inkC.getContext('2d', { willReadFrequently: true });
     art.fillStyle = '#ffffff'; art.fillRect(0, 0, W, H);
-    const top = msg.data.film ? 20 : 0, bottom = msg.data.film ? 220 : 240;
     const fn = new AsyncFunction('art', 'ink', 'W', 'H', 'INK', 'FONTS', 'data', 'AREA', msg.code);
-    const ret = (await fn(art, ink, W, H, INK, FONTS, msg.data, { top, bottom, height: bottom - top })) || {};
+    const ret = (await fn(art, ink, W, H, INK, FONTS, msg.data, { ...msg.area })) || {};
     const caption = typeof ret.caption === 'string' ? ret.caption : msg.caption || '';
-    if (msg.data.film) film(ink, { ...msg.data, caption });
+    if (msg.data.film) film(ink, { ...msg.data, caption }, msg.area);
     const a = art.getImageData(0, 0, W, H).data, k = ink.getImageData(0, 0, W, H).data;
     self.postMessage({ ok: true, art: a.buffer, ink: k.buffer, caption, dither: ret.dither || null }, [a.buffer, k.buffer]);
   } catch (e) {

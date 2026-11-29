@@ -4,8 +4,10 @@ import { Tag, supported } from './ble.js';
 import { TEMPLATES, BLANK } from './templates.js';
 import { dayData } from './data.js';
 import { MODELS, writeSlide } from './claude.js';
+import { cropPhoto } from './photo-crop.js';
 
 const COUNT = 12;
+const FILM_BORDER = 20;
 const $ = (s) => document.querySelector(s);
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
@@ -18,6 +20,7 @@ let settings = { ...DEFAULTS, ...store.get('sts.settings', {}) };
 let slots = store.get('sts.slots', null) || Array.from({ length: COUNT }, (_, i) => ({ code: (TEMPLATES[i] || {}).code || BLANK, name: (TEMPLATES[i] || {}).name || 'Empty' }));
 let current = 0, day = 'today', facts = null, busy = false;
 const photos = {}; // slot -> ImageBitmap (rebuilt from stored data URLs)
+let photoImporting = false;
 
 function toast(text) {
   const t = $('#toast'); t.textContent = text; t.classList.add('show');
@@ -33,13 +36,24 @@ function dayDate() {
 }
 
 // ---------- rendering ----------
+/**
+ * Returns the drawing area available inside the selected frame.
+ *
+ * @param {boolean} film Whether to reserve space for film borders.
+ * @returns {{top: number, bottom: number, height: number}} Drawing bounds in pixels.
+ */
+function frameArea(film) {
+  const top = film ? FILM_BORDER : 0;
+  return { top, bottom: SIZE - top, height: SIZE - 2 * top };
+}
+
 function runCode(code, data, caption) {
   return new Promise((resolve, reject) => {
     const w = new Worker('js/runner-worker.js');
     const timer = setTimeout(() => { w.terminate(); reject(new Error('The slide code took too long (over 10 s).')); }, 10000);
     w.onmessage = ({ data: m }) => { clearTimeout(timer); w.terminate(); m.ok ? resolve(m) : reject(new Error(m.error.split('\n')[0])); };
     w.onerror = (e) => { clearTimeout(timer); w.terminate(); reject(new Error(e.message || 'Slide code crashed')); };
-    w.postMessage({ code, data, caption });
+    w.postMessage({ code, data, caption, area: frameArea(data.film) });
   });
 }
 
@@ -104,23 +118,47 @@ function drawEditor() {
 }
 
 async function useTemplate(t) {
+  if (t.id === 'photo') {
+    if (!photoImporting) $('#photoInput').click();
+    return;
+  }
   const s = slots[current];
   s.code = t.code; s.name = t.name; s.prompt = null;
-  if (t.id === 'photo') { $('#photoInput').click(); return; }
   await renderSafe(current);
 }
 
+/**
+ * Opens the crop editor and saves an approved photo to the selected frame.
+ *
+ * @param {File} file The selected image file.
+ * @returns {Promise<void>}
+ */
 async function loadPhoto(file) {
-  const img = await createImageBitmap(file);
-  const scale = Math.min(1, 480 / Math.max(img.width, img.height));
-  const c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  const url = c.toDataURL('image/jpeg', 0.85);
-  slots[current].photo = url;
-  photos[current] = await createImageBitmap(c);
-  slots[current].name = 'Photo';
-  slots[current].code = TEMPLATES.find((t) => t.id === 'photo').code;
-  await renderSafe(current);
+  if (photoImporting) return;
+  photoImporting = true;
+  const slot = current;
+  const target = slots[slot];
+  const previousCode = target.code;
+  let image;
+  try {
+    image = await createImageBitmap(file);
+    if (target.code !== previousCode) return;
+    const crop = await cropPhoto($('#photoCrop'), image, SIZE, frameArea(settings.film).height);
+    if (!crop) return;
+    const photo = crop.toDataURL('image/jpeg', 0.85);
+    const bitmap = await createImageBitmap(crop);
+    if (target.code !== previousCode) { bitmap.close(); return; }
+    const template = TEMPLATES.find((t) => t.id === 'photo');
+    photos[slot]?.close();
+    photos[slot] = bitmap;
+    Object.assign(target, { photo, name: template.name, code: template.code, prompt: null });
+    await renderSafe(slot);
+  } catch {
+    toast('Could not open the photo. Try a JPEG or PNG.');
+  } finally {
+    image?.close();
+    photoImporting = false;
+  }
 }
 
 async function askClaude() {
@@ -214,8 +252,17 @@ async function boot() {
   $('#ask').onclick = () => !busy && askClaude();
   $('#prompt').onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) askClaude(); };
   $('#run').onclick = async () => { slots[current].code = $('#code').value; slots[current].name = 'Custom'; await renderSafe(current); };
-  $('#photoInput').onchange = (e) => e.target.files[0] && loadPhoto(e.target.files[0]);
-  $('#clear').onclick = async () => { Object.assign(slots[current], { code: BLANK, name: 'Empty', prompt: null, photo: null }); delete photos[current]; await renderSafe(current); };
+  $('#photoInput').onchange = (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (file) loadPhoto(file);
+  };
+  $('#clear').onclick = async () => {
+    Object.assign(slots[current], { code: BLANK, name: 'Empty', prompt: null, photo: null });
+    photos[current]?.close();
+    delete photos[current];
+    await renderSafe(current);
+  };
   $('#gear').onclick = openSettings;
   $('#settingsForm').onsubmit = saveSettings;
   $('#closeSettings').onclick = () => $('#settings').close();

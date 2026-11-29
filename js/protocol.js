@@ -10,7 +10,8 @@ export const WRITE = '00002760-08c2-11e1-9073-0e8ac72e0001';
 export const NOTIFY = '00002760-08c2-11e1-9073-0e8ac72e0002';
 export const SIZE = 240;
 export const PAGE = 1211;
-export const SLOT_BUDGET = 19500; // a slot took 19.9 KB and refused 21.3 KB
+// Target at most 15 pages after observed save failures on two 16-page transfers.
+export const SLOT_BUDGET = 15 * PAGE;
 
 // Panel ink order used everywhere in the app, and the code the tag expects for each.
 export const INKS = ['black', 'white', 'yellow', 'red', 'blue', 'green'];
@@ -101,11 +102,11 @@ export function parseReply(bytes) {
 }
 
 export function missingPages(reply, count) {
-  if (!reply || reply.ok || reply.bitmap.length === 0) return [];
+  if (!reply || reply.ok || reply.bitmap.length < Math.ceil(count / 8)) return [];
   const miss = [];
   for (let i = 0; i < count; i++) {
     const byte = reply.bitmap[i >> 3];
-    if (byte !== undefined && !((byte >> (7 - (i & 7))) & 1)) miss.push(i);
+    if (!((byte >> (7 - (i & 7))) & 1)) miss.push(i);
   }
   return miss;
 }
