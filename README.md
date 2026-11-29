@@ -29,6 +29,9 @@ Choose **Name Badge** under **Darkroom presets** to add a name, phone number, em
 Pick a font and background colour from the six display inks, then select **Use badge**. To edit it later,
 select the same slide and open **Name Badge** again.
 
+To rearrange the slideshow, select a slide and choose a destination in **Move selected slide to**.
+The slides in between shift by one slot. The order is saved in your browser and used the next time you send to the tag.
+
 ## Privacy
 
 Everything runs in your browser. The API key and settings live in this browser's local storage and are sent only to

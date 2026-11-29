@@ -52,6 +52,16 @@ h2 { font: 700 13px/1 var(--din); letter-spacing: .12em; text-transform: upperca
 .frame .no { left: 0; bottom: 0; color: var(--yellow); }
 .frame .kb { right: 0; bottom: 0; color: var(--muted); }
 .frame .kb:empty { display: none; }
+.slot-order {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.slot-order select { width: auto; min-height: 44px; padding: 6px 10px; }
 
 main { padding: 18px 16px 0; max-width: 520px; margin: 0 auto; display: grid; gap: 22px; }
 
