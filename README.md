@@ -21,6 +21,10 @@ then send them to the tag over Bluetooth straight from your phone.
 
 **Sending replaces every photo on the tag.** Find My pairing is not touched.
 
+To add a photo, select a slide, choose **Photo** under **Darkroom presets**, and pick an image. Drag the
+preview or use the arrow keys to position the crop, then adjust **Zoom** if needed. **Use photo** crops
+and resizes it to 240 × 240 pixels without the film frame, or 240 × 200 pixels with the film frame on.
+
 ## Privacy
 
 Everything runs in your browser. The API key and settings live in this browser's local storage and are sent only to
