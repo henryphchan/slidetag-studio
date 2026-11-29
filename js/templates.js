@@ -187,7 +187,7 @@ function heading(label) {
   y += headingHeight;
 }
 
-const names = [badge.firstName, badge.lastName].filter(Boolean);
+const fullName = [badge.firstName, badge.lastName].filter(Boolean).join(' ');
 const contactLines = badge.phone ? [badge.phone] : [];
 ink.font = '16px ' + family;
 if (badge.email) {
@@ -198,23 +198,21 @@ if (badge.email) {
 
 const hasContact = contactLines.length > 0;
 const gap = hasContact && badge.notes ? sectionGap : 0;
-const hasDivider = names.length > 0 && (hasContact || badge.notes);
+const hasDivider = fullName && (hasContact || badge.notes);
 const contactHeight = hasContact ? headingHeight + contactLines.length * contactLineHeight : 0;
 ink.font = '13px ' + family;
 const notesHeight = badge.notes ? headingHeight + wrap(badge.notes).length * 14 : 0;
 
-if (names.length) {
+if (fullName) {
   const available = bottom - y - (hasDivider ? dividerHeight : 0) - contactHeight - gap - notesHeight;
-  let size = Math.max(22, Math.min(40, Math.floor(available / names.length) - 2));
+  let size = Math.max(18, Math.min(40, available - 2));
   ink.font = 'bold ' + size + 'px ' + family;
-  while (size > 22 && names.some((name) => ink.measureText(name).width > width)) {
+  while (size > 18 && ink.measureText(fullName).width > width) {
     size--;
     ink.font = 'bold ' + size + 'px ' + family;
   }
-  for (const name of names) {
-    ink.fillText(name, left, y, width);
-    y += size + 2;
-  }
+  ink.fillText(fullName, left, y, width);
+  y += size + 2;
 }
 if (hasDivider) {
   ink.fillRect(left, y + 1, width, 2);
