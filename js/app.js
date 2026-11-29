@@ -247,22 +247,27 @@ async function refreshAll() {
 
 // ---------- send ----------
 async function send() {
+  const sendButton = $('#sendBar');
+  if (sendButton.disabled) return;
   if (!supported()) { toast('No Web Bluetooth here. Open this page in Bluefy (iPhone) or Chrome.'); return; }
   const ready = slots.map((s, i) => ({ ...s, i })).filter((s) => s.idx && !s.error && s.fits !== false && s.code !== BLANK);
   if (!ready.length) { toast('Nothing to send yet'); return; }
   if (!confirm(`Send ${ready.length} frame${ready.length > 1 ? 's' : ''} to the tag? This replaces every photo on it.`)) return;
   const log = $('#log'); log.textContent = '';
   const tag = new Tag((line) => { log.textContent += line + '\n'; log.scrollTop = log.scrollHeight; });
-  $('#sendBar').classList.add('sending');
+  sendButton.disabled = true;
+  sendButton.classList.add('sending');
   try {
     const good = await tag.sendSlideshow(ready.map((s) => ({ idx: fromB64(s.idx) })), { chunk: +settings.chunk || 180,
       onProgress: (f, text) => { $('#progressFill').style.width = `${Math.round(f * 100)}%`; $('#sendText').textContent = text; } });
     toast(good === ready.length ? `All ${good} frames are on your keys` : `${good} of ${ready.length} frames saved. See the log.`);
   } catch (e) {
     toast(e.name === 'NotFoundError' ? 'No tag chosen. Press its button and try again.' : `Send failed: ${e.message}`);
-    tag.disconnect();
+  } finally {
+    sendButton.disabled = false;
+    sendButton.classList.remove('sending');
+    $('#sendText').textContent = 'Send to keys';
   }
-  $('#sendBar').classList.remove('sending'); $('#sendText').textContent = 'Send to keys';
 }
 
 // ---------- settings ----------

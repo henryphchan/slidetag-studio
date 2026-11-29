@@ -3,11 +3,12 @@
 import * as P from './protocol.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const hex = (byte) => byte.toString(16).padStart(2, '0');
 
 export const supported = () => !!(navigator.bluetooth && navigator.bluetooth.requestDevice);
 
 export class Tag {
-  constructor(log = () => {}) { this.log = log; this.device = null; this.write = null; this.replies = []; this.waiters = []; }
+  constructor(log = () => {}) { this.log = log; this.device = null; this.write = null; this.notify = null; }
 
   async connect() {
     if (!this.device) {
@@ -18,39 +19,60 @@ export class Tag {
     const server = await this.device.gatt.connect();
     const svc = await server.getPrimaryService(P.SERVICE);
     this.write = await svc.getCharacteristic(P.WRITE);
-    const notify = await svc.getCharacteristic(P.NOTIFY);
-    await notify.startNotifications();
-    notify.addEventListener('characteristicvaluechanged', (e) => {
-      const r = P.parseReply(new Uint8Array(e.target.value.buffer));
-      if (!r) return;
-      const w = this.waiters.shift();
-      if (w) w(r); else this.replies.push(r);
-    });
+    this.notify = await svc.getCharacteristic(P.NOTIFY);
+    await this.notify.startNotifications();
+    await sleep(150);
   }
 
   disconnect() { try { this.device?.gatt?.disconnect(); } catch { /* already gone */ } }
 
-  nextReply(ms = 10000) {
-    if (this.replies.length) return Promise.resolve(this.replies.shift());
-    return new Promise((resolve) => {
-      const w = (r) => { clearTimeout(t); resolve(r); };
-      const t = setTimeout(() => { this.waiters = this.waiters.filter((x) => x !== w); resolve(null); }, ms);
-      this.waiters.push(w);
-    });
-  }
-
-  async raw(bytes, chunk) {
+  /**
+   * Splits a packet into BLE writes and paces the writes within that packet.
+   *
+   * @param {Uint8Array} bytes Packet or command bytes.
+   * @param {number} chunk Maximum bytes per write.
+   * @param {number} gap Milliseconds between writes.
+   */
+  async raw(bytes, chunk, gap = 0) {
     for (let i = 0; i < bytes.length; i += chunk) {
+      if (i && gap) await sleep(gap);
       await this.write.writeValueWithoutResponse(bytes.subarray(i, i + chunk));
     }
   }
 
+  /**
+   * Sends a command and accepts only replies that echo its command byte.
+   *
+   * @param {string} label Command description for the send log.
+   * @param {Uint8Array} bytes Encoded XTE command.
+   * @returns {Promise<object|null>} The matching reply, or null after timeout or disconnect.
+   */
   async ask(label, bytes) {
-    this.replies = [];
-    await this.raw(bytes, 180);
-    const r = await this.nextReply();
+    const cmd = bytes[6];
+    const notify = this.notify;
+    let resolveReply;
+    const reply = new Promise((resolve) => { resolveReply = resolve; });
+    const onReply = ({ target }) => {
+      const { buffer, byteOffset, byteLength } = target.value;
+      const r = P.parseReply(new Uint8Array(buffer, byteOffset, byteLength));
+      if (!r) return;
+      if (r.cmd === cmd) resolveReply(r);
+      else this.log(`${label}: ignored reply for command 0x${hex(r.cmd)} (expected 0x${hex(cmd)})`);
+    };
+    const onDisconnect = () => resolveReply(null);
+    notify.addEventListener('characteristicvaluechanged', onReply);
+    this.device.addEventListener('gattserverdisconnected', onDisconnect);
+    const timer = setTimeout(() => resolveReply(null), 10000);
+    let r;
+    try {
+      await this.raw(bytes, 180);
+      r = await reply;
+    } finally {
+      clearTimeout(timer);
+      notify.removeEventListener('characteristicvaluechanged', onReply);
+      this.device.removeEventListener('gattserverdisconnected', onDisconnect);
+    }
     if (r && !r.ok) {
-      const hex = (byte) => byte.toString(16).padStart(2, '0');
       const data = Array.from(r.bitmap, hex).join(' ') || 'none';
       this.log(`${label}: status 0x${hex(r.status)} (reply data: ${data})`);
     } else {
@@ -60,47 +82,36 @@ export class Tag {
   }
 
   /**
-   * Uploads a slot and retries a rejected save within the same connection.
+   * Uploads a slot and retransmits specific missing pages when requested.
    *
    * @param {number} slot Slideshow slot number, starting at 1.
    * @param {boolean} show Whether this save should also show the slide.
    * @param {Uint8Array} payload Encoded XTEK slide.
    * @param {Uint8Array[]} pages Encoded transfer packets.
-   * @param {number} chunk Maximum bytes per Bluetooth write.
-   * @param {() => void} onPage Reports a page sent on the first attempt.
+   * @param {{chunk:number, writeGap:number, pageGap:number, settle:number}} pacing Transfer timings in milliseconds.
+   * @param {(index:number) => void} onPage Reports a page sent on the first attempt.
    * @returns {Promise<boolean>} Whether the tag confirmed the save.
    */
-  async sendSlot(slot, show, payload, pages, chunk, onPage) {
+  async sendSlot(slot, show, payload, pages, pacing, onPage) {
     const clear = P.clearSpace(payload.length);
     const cleared = await this.ask(`Slot ${slot}: clear ${payload.length} bytes (${pages.length} pages)`, clear);
     if (!cleared?.ok) return false;
 
-    const all = pages.map((_, i) => i);
-    let todo = all;
-    let restarted = false;
+    let todo = pages.map((_, i) => i);
     for (let attempt = 0; attempt < 3; attempt++) {
       for (const i of todo) {
-        await this.raw(pages[i], chunk);
-        await sleep(restarted ? 50 : 20);
-        if (attempt === 0) onPage();
+        await this.raw(pages[i], pacing.chunk, pacing.writeGap);
+        await sleep(pacing.pageGap);
+        if (attempt === 0) onPage(i);
       }
+      await sleep(pacing.settle);
       const reply = await this.ask(`Slot ${slot}: save${show ? ' + show' : ''}`, P.saveSlot(slot, show));
       if (reply?.ok) return true;
       if (!reply || attempt === 2) break;
 
       todo = P.missingPages(reply, pages.length);
-      if (todo.length) {
-        this.log(`Slot ${slot}: resending pages ${todo.join(', ')}`);
-        continue;
-      }
-      if (restarted) break;
-
-      chunk = Math.min(chunk, 100);
-      this.log(`Slot ${slot}: retrying all ${pages.length} pages with ${chunk}-byte writes`);
-      const reset = await this.ask(`Slot ${slot}: retry clear ${payload.length} bytes`, clear);
-      if (!reset?.ok) break;
-      todo = all;
-      restarted = true;
+      if (!todo.length) break;
+      this.log(`Slot ${slot}: resending pages ${todo.join(', ')}`);
     }
     return false;
   }
@@ -115,21 +126,57 @@ export class Tag {
     const packets = payloads.map((payload) => P.pages(payload));
     const totalPages = packets.reduce((n, pages) => n + pages.length, 0);
 
-    await this.connect();
-    await this.ask('Clock', P.timeSync());
-    await this.ask('Play in order', P.playInOrder());
-    await this.ask('Wipe slides', P.deleteAllSlides());
+    let pacing = { chunk, writeGap: 8, pageGap: 30, settle: 75 };
+    let recovered = false;
     let sentPages = 0, good = 0;
-    for (let k = 0; k < payloads.length; k++) {
-      const slot = k + 1;
-      const saved = await this.sendSlot(slot, slot === payloads.length, payloads[k], packets[k], chunk,
-        () => onProgress(++sentPages / totalPages, `Slot ${slot} of ${payloads.length}`));
-      if (saved) good++;
-      else this.log(`Slot ${slot}: save not confirmed`);
-      await sleep(100);
+    try {
+      await this.connect();
+      for (const [label, command] of [
+        ['Clock', P.timeSync()], ['Play in order', P.playInOrder()], ['Wipe slides', P.deleteAllSlides()],
+      ]) {
+        const reply = await this.ask(label, command);
+        if (!reply?.ok) throw new Error(`${label} was not confirmed. See the send log.`);
+      }
+      for (let k = 0; k < payloads.length; k++) {
+        const slot = k + 1;
+        let lastPage = -1;
+        const onPage = (index) => {
+          if (index <= lastPage) return;
+          lastPage = index;
+          onProgress(++sentPages / totalPages, `Slot ${slot} of ${payloads.length}`);
+        };
+        const show = slot === payloads.length;
+        let saved;
+        try {
+          saved = await this.sendSlot(slot, show, payloads[k], packets[k], pacing, onPage);
+        } catch (error) {
+          if (error.name !== 'NetworkError' && error.name !== 'InvalidStateError') throw error;
+          this.log(`Slot ${slot}: Bluetooth transfer interrupted: ${error.message}`);
+        }
+        if (!saved && !recovered) {
+          recovered = true;
+          pacing = { chunk: Math.min(chunk, 100), writeGap: 18, pageGap: 60, settle: 200 };
+          this.log(`Slot ${slot}: reconnecting to retry with ${pacing.chunk}-byte writes, paced ${pacing.writeGap} ms apart`);
+          this.disconnect();
+          await sleep(500);
+          try {
+            await this.connect();
+            saved = await this.sendSlot(slot, show, payloads[k], packets[k], pacing, onPage);
+          } catch (error) {
+            this.log(`Slot ${slot}: retry failed: ${error.message}`);
+          }
+        }
+        if (!saved) {
+          this.log(`Slot ${slot}: save not confirmed. Stopping transfer (${good} slots confirmed).`);
+          break;
+        }
+        good++;
+        await sleep(100);
+      }
+      onProgress(sentPages / totalPages, `${good} of ${payloads.length} slots saved`);
+      return good;
+    } finally {
+      this.disconnect();
     }
-    onProgress(1, `${good} of ${payloads.length} slots saved`);
-    this.disconnect();
-    return good;
   }
 }
