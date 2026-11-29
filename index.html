@@ -27,12 +27,10 @@
 
   <p id="nobt" class="banner" hidden>This browser can't use Bluetooth. You can design here, but to send, open this page in <b>Bluefy</b> (iPhone) or <b>Chrome</b> (Mac, Android).</p>
 
-  <nav id="strip" class="strip" aria-label="Twelve frames"></nav>
+  <nav id="strip" class="strip" aria-label="Twelve frames" aria-describedby="reorderHelp"></nav>
+  <p id="reorderHelp" class="reorder-help">Drag the grip to reorder slides. With a keyboard, use Shift + Left or Right.</p>
 
   <main>
-    <label class="slot-order">Move selected slide to
-      <select id="moveSlot" disabled></select>
-    </label>
     <section class="mount">
       <div class="mount-top"><span>ULTRACHROME</span><span>TRANSPARENCY</span></div>
       <div class="window"><canvas id="big" width="240" height="240"></canvas><div class="spinner"></div></div>

@@ -5,6 +5,7 @@ import { TEMPLATES, BLANK } from './templates.js';
 import { dayData } from './data.js';
 import { MODELS, writeSlide } from './claude.js';
 import { cropPhoto } from './photo-crop.js';
+import { bindSlotReordering } from './slot-reorder.js';
 
 const COUNT = 12;
 const FILM_BORDER = 20;
@@ -77,10 +78,9 @@ async function render(i) {
 
 async function renderSafe(i) {
   renders++;
-  updateMoveControl();
   try { await render(i); }
   catch (e) { slots[i].error = e.message; save(); }
-  finally { renders--; updateMoveControl(); }
+  finally { renders--; }
   drawThumb(i); if (i === current) drawEditor();
 }
 
@@ -96,7 +96,8 @@ function buildStrip() {
   slots.forEach((s, i) => {
     const b = document.createElement('button');
     b.className = 'frame'; b.dataset.i = i;
-    b.innerHTML = `<canvas width="${SIZE}" height="${SIZE}"></canvas><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="kb"></span>`;
+    b.setAttribute('aria-keyshortcuts', 'Shift+ArrowLeft Shift+ArrowRight');
+    b.innerHTML = `<canvas width="${SIZE}" height="${SIZE}"></canvas><span class="frame-grip" aria-hidden="true"></span><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="kb"></span>`;
     b.onclick = () => { current = i; selectFrame(); drawEditor(); };
     strip.appendChild(b);
     drawThumb(i);
@@ -107,34 +108,35 @@ function drawThumb(i) {
   const f = $(`#strip .frame[data-i="${i}"]`); if (!f) return;
   paint(f.querySelector('canvas'), slots[i].idx);
   const kb = f.querySelector('.kb'), s = slots[i];
+  f.setAttribute('aria-label', `Slot ${i + 1}, ${s.name || 'Custom'}`);
   kb.textContent = s.error ? '!' : s.size ? `${(s.size / 1000).toFixed(1)}K` : '';
   f.classList.toggle('bad', !!s.error || s.fits === false);
 }
 function selectFrame() {
-  document.querySelectorAll('#strip .frame').forEach((f) => f.classList.toggle('on', +f.dataset.i === current));
-  $('#moveSlot').value = String(current);
+  document.querySelectorAll('#strip .frame').forEach((f) => {
+    const selected = +f.dataset.i === current;
+    f.classList.toggle('on', selected);
+    f.setAttribute('aria-pressed', String(selected));
+  });
   $(`#strip .frame[data-i="${current}"]`)?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
 }
 
-/** Disables slide moves while an operation depends on fixed slot positions. */
-function updateMoveControl() {
-  $('#moveSlot').disabled = busy || renders > 0 || photoImporting || $('#sendBar').disabled;
+/** Returns whether the slide order can safely change. */
+function canMoveSlide() {
+  return !busy && renders === 0 && !photoImporting && !$('#sendBar').disabled;
 }
 
 /**
- * Moves the selected slide and shifts the intervening slides by one position.
+ * Moves a slide and shifts the intervening slides by one position.
  *
+ * @param {number} source Zero-based starting slot.
  * @param {number} destination Zero-based target slot.
  */
-async function moveSlide(destination) {
-  const control = $('#moveSlot');
-  if (control.disabled || !Number.isInteger(destination) || destination < 0 || destination >= slots.length || destination === current) {
-    control.value = String(current);
-    return;
-  }
-  const source = current;
+async function moveSlide(source, destination) {
+  if (!canMoveSlide() || !slots[source] || !slots[destination] || source === destination) return;
+  const hadFocus = $(`#strip .frame[data-i="${source}"]`) === document.activeElement;
   const draft = $('#code').value;
-  const hasDraft = draft !== slots[source].code;
+  const hasDraft = source === current && draft !== slots[source].code;
   setBusy(true, 'Updating slide order…');
   try {
     const [slide] = slots.splice(source, 1);
@@ -142,6 +144,7 @@ async function moveSlide(destination) {
     current = destination;
     save();
     selectFrame();
+    if (hadFocus) $(`#strip .frame[data-i="${current}"]`)?.focus({ preventScroll: true });
     drawEditor();
 
     // A slide's film label and frame code can depend on its slot number.
@@ -228,7 +231,6 @@ async function useTemplate(t) {
 async function loadPhoto(file) {
   if (photoImporting || busy) return;
   photoImporting = true;
-  updateMoveControl();
   const slot = current;
   const target = slots[slot];
   const previousCode = target.code;
@@ -252,7 +254,6 @@ async function loadPhoto(file) {
   } finally {
     image?.close();
     photoImporting = false;
-    updateMoveControl();
   }
 }
 
@@ -278,7 +279,6 @@ async function askClaude() {
 
 function setBusy(on, text = '') {
   busy = on; document.body.classList.toggle('busy', on); $('#busyText').textContent = text;
-  updateMoveControl();
 }
 
 // ---------- day facts ----------
@@ -308,7 +308,6 @@ async function send() {
   const log = $('#log'); log.textContent = '';
   const tag = new Tag((line) => { log.textContent += line + '\n'; log.scrollTop = log.scrollHeight; });
   sendButton.disabled = true;
-  updateMoveControl();
   sendButton.classList.add('sending');
   try {
     const good = await tag.sendSlideshow(ready.map((s) => ({ idx: fromB64(s.idx) })), { chunk: +settings.chunk || 180,
@@ -318,7 +317,6 @@ async function send() {
     toast(e.name === 'NotFoundError' ? 'No tag chosen. Press its button and try again.' : `Send failed: ${e.message}`);
   } finally {
     sendButton.disabled = false;
-    updateMoveControl();
     sendButton.classList.remove('sending');
     $('#sendText').textContent = 'Send to keys';
   }
@@ -353,9 +351,6 @@ function locate() {
 
 // ---------- boot ----------
 async function boot() {
-  const moveControl = $('#moveSlot');
-  moveControl.replaceChildren(...slots.map((_, i) => new Option(`Slot ${i + 1}`, String(i))));
-  moveControl.onchange = (e) => moveSlide(Number(e.target.value));
   $('#model').innerHTML = MODELS.map((m) => `<option value="${m.id}">${m.name}</option>`).join('');
   for (const select of $('#nameBadge').querySelectorAll('select')) {
     select.replaceChildren(...INKS.map((ink) => new Option(ink[0].toUpperCase() + ink.slice(1), ink)));
@@ -399,6 +394,7 @@ async function boot() {
     if (slide.photo) photos.set(slide, await createImageBitmap(await (await fetch(slide.photo)).blob()));
   }
   buildStrip(); drawEditor();
+  bindSlotReordering($('#strip'), { canMove: canMoveSlide, move: moveSlide });
   if (!settings.lat) toast('Set your location in Settings for prayer times and weather');
   await refreshAll();
 }
