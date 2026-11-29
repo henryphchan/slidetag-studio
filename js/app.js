@@ -17,7 +17,8 @@ const store = {
 const DEFAULTS = { owner: '', label: 'MY CAR KEYS', place: '', lat: null, lon: null, method: 'MoonsightingCommittee', madhab: 'shafi',
   hijriAdjust: 0, film: true, apiKey: '', model: 'claude-opus-5-5', effort: 'medium', style: '', chunk: 180 };
 const BADGE_DEFAULTS = { firstName: '', lastName: '', phone: '', email: '', notes: '', fontColor: 'black', backgroundColor: 'yellow' };
-const starterTemplates = TEMPLATES.filter((template) => template.id !== 'name-badge');
+const nameBadgeTemplate = TEMPLATES.find((template) => template.id === 'name-badge');
+const starterTemplates = TEMPLATES.filter((template) => template !== nameBadgeTemplate);
 let settings = { ...DEFAULTS, ...store.get('sts.settings', {}) };
 let slots = store.get('sts.slots', null) || Array.from({ length: COUNT }, (_, i) => ({
   code: starterTemplates[i]?.code || BLANK, name: starterTemplates[i]?.name || 'Empty',
@@ -63,6 +64,8 @@ function runCode(code, data, caption) {
 
 async function render(i) {
   const s = slots[i];
+  // Refresh saved badges that still use the preset. Developed frames are marked Custom.
+  if (s.badge && s.name === nameBadgeTemplate.name) s.code = nameBadgeTemplate.code;
   const data = { ...facts, slot: i + 1, total: COUNT, film: settings.film, photo: photos[i] || null, badge: s.badge };
   const out = await runCode(s.code, data, s.caption);
   const r = fit(new Uint8ClampedArray(out.art), new Uint8ClampedArray(out.ink), out.dither || {});

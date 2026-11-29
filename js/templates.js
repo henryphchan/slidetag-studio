@@ -141,6 +141,7 @@ if (!badge) return { caption: '' };
 
 const left = 14, width = W - left * 2, bottom = AREA.bottom - 10;
 const family = 'Arial, sans-serif';
+const headingHeight = 19, contactLineHeight = 17, sectionGap = 11, dividerHeight = 8;
 const foreground = INK[badge.fontColor] || INK.black;
 const background = INK[badge.backgroundColor] || INK.yellow;
 let y = AREA.top + 10;
@@ -181,32 +182,53 @@ function wrap(text) {
  * @param {string} label The section heading.
  */
 function heading(label) {
-  ink.font = 'bold 13px ' + family;
+  ink.font = 'bold 17px ' + family;
   ink.fillText(label, left, y, width);
-  y += 16;
+  y += headingHeight;
 }
 
-ink.font = 'bold 26px ' + family;
-for (const name of [badge.firstName, badge.lastName].filter(Boolean)) {
-  ink.fillText(name, left, y, width);
-  y += 25;
+const names = [badge.firstName, badge.lastName].filter(Boolean);
+const contactLines = badge.phone ? [badge.phone] : [];
+ink.font = '16px ' + family;
+if (badge.email) {
+  const [firstLine, ...rest] = wrap(badge.email);
+  contactLines.push(firstLine);
+  if (rest.length) contactLines.push(rest.join(''));
 }
-if (y > AREA.top + 10 && (badge.phone || badge.email || badge.notes)) {
+
+const hasContact = contactLines.length > 0;
+const gap = hasContact && badge.notes ? sectionGap : 0;
+const hasDivider = names.length > 0 && (hasContact || badge.notes);
+const contactHeight = hasContact ? headingHeight + contactLines.length * contactLineHeight : 0;
+ink.font = '13px ' + family;
+const notesHeight = badge.notes ? headingHeight + wrap(badge.notes).length * 14 : 0;
+
+if (names.length) {
+  const available = bottom - y - (hasDivider ? dividerHeight : 0) - contactHeight - gap - notesHeight;
+  let size = Math.max(22, Math.min(40, Math.floor(available / names.length) - 2));
+  ink.font = 'bold ' + size + 'px ' + family;
+  while (size > 22 && names.some((name) => ink.measureText(name).width > width)) {
+    size--;
+    ink.font = 'bold ' + size + 'px ' + family;
+  }
+  for (const name of names) {
+    ink.fillText(name, left, y, width);
+    y += size + 2;
+  }
+}
+if (hasDivider) {
   ink.fillRect(left, y + 1, width, 2);
-  y += 9;
+  y += dividerHeight;
 }
 
-if (badge.phone || badge.email) {
+if (hasContact) {
   heading('CONTACT');
   ink.font = '16px ' + family;
-  if (badge.phone) { ink.fillText(badge.phone, left, y, width); y += 17; }
-  if (badge.email) {
-    const [firstLine, ...rest] = wrap(badge.email);
-    ink.fillText(firstLine, left, y, width);
-    y += 17;
-    if (rest.length) { ink.fillText(rest.join(''), left, y, width); y += 17; }
+  for (const line of contactLines) {
+    ink.fillText(line, left, y, width);
+    y += contactLineHeight;
   }
-  y += 6;
+  y += gap;
 }
 
 if (badge.notes) {
