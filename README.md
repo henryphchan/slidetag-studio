@@ -7,8 +7,8 @@ then send them to the tag over Bluetooth straight from your phone.
   code. Remix any frame, including the built-in ones.
 - **Darkroom presets:** film-box cover, split-flap prayer board, barometer with the day's forecast, optical illusions,
   photos and headlines.
-- **Made for the panel:** artwork is dithered against the panel's real inks, text stays crisp, and every frame is fitted
-  automatically under the ~19.5 KB the tag stores per slot.
+- **Made for the panel:** artwork is dithered against the panel's real inks, text stays crisp, and the renderer targets
+  at most 15 transfer pages (18,165 bytes) per frame.
 - **One tap to send:** all frames go to the tag in one Bluetooth connection, the same way the Kodak app sends a slideshow.
 
 ## Use it

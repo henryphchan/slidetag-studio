@@ -72,7 +72,7 @@ export class Tag {
    */
   async sendSlot(slot, show, payload, pages, chunk, onPage) {
     const clear = P.clearSpace(payload.length);
-    const cleared = await this.ask(`Slot ${slot}: clear ${payload.length} bytes`, clear);
+    const cleared = await this.ask(`Slot ${slot}: clear ${payload.length} bytes (${pages.length} pages)`, clear);
     if (!cleared?.ok) return false;
 
     const all = pages.map((_, i) => i);
@@ -107,13 +107,18 @@ export class Tag {
 
   /** slots: [{ idx }] in slideshow order (1..12). onProgress(fraction, text). */
   async sendSlideshow(slots, { chunk = 180, onProgress = () => {} } = {}) {
+    const payloads = slots.map((s) => P.encode(s.idx));
+    const oversized = payloads.findIndex((payload) => payload.length > P.SLOT_BUDGET);
+    if (oversized !== -1) {
+      throw new Error(`Slot ${oversized + 1} exceeds the transfer size limit. Develop the frame again before sending.`);
+    }
+    const packets = payloads.map((payload) => P.pages(payload));
+    const totalPages = packets.reduce((n, pages) => n + pages.length, 0);
+
     await this.connect();
     await this.ask('Clock', P.timeSync());
     await this.ask('Play in order', P.playInOrder());
     await this.ask('Wipe slides', P.deleteAllSlides());
-    const payloads = slots.map((s) => P.encode(s.idx));
-    const packets = payloads.map((payload) => P.pages(payload));
-    const totalPages = packets.reduce((n, pages) => n + pages.length, 0);
     let sentPages = 0, good = 0;
     for (let k = 0; k < payloads.length; k++) {
       const slot = k + 1;
