@@ -25,6 +25,10 @@ To add a photo, select a slide, choose **Photo** under **Darkroom presets**, and
 preview or use the arrow keys to position the crop, then adjust **Zoom** if needed. **Use photo** crops
 and resizes it to 240 × 240 pixels without the film frame, or 240 × 200 pixels with the film frame on.
 
+Choose **Name Badge** under **Darkroom presets** to add a name, phone number, email, and notes to a slide.
+Pick a font and background colour from the six display inks, then select **Use badge**. To edit it later,
+select the same slide and open **Name Badge** again.
+
 ## Privacy
 
 Everything runs in your browser. The API key and settings live in this browser's local storage and are sent only to
