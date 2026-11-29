@@ -52,13 +52,40 @@ h2 { font: 700 13px/1 var(--din); letter-spacing: .12em; text-transform: upperca
 .frame .no { left: 0; bottom: 0; color: var(--yellow); }
 .frame .kb { right: 0; bottom: 0; color: var(--muted); }
 .frame .kb:empty { display: none; }
+.frame { cursor: grab; -webkit-user-select: none; user-select: none; }
+.frame-grip {
+  position: absolute; top: 0; right: 0; width: 44px; height: 44px;
+  display: flex; align-items: flex-start; justify-content: flex-end;
+  touch-action: none; -webkit-touch-callout: none;
+}
+.frame-grip::before {
+  content: '⠿'; background: #050405; color: var(--cream); padding: 2px 6px;
+  border-radius: 0 0 0 4px; line-height: 1;
+}
+.strip.reordering { scroll-snap-type: none; cursor: grabbing; }
+.strip.reordering .frame { cursor: grabbing; }
+.frame.drag-source { opacity: .45; }
+.frame.drop-before::after, .frame.drop-after::after {
+  content: ''; position: absolute; z-index: 1; inset-block: 0; width: 3px; background: var(--yellow);
+}
+.frame.drop-before::after { left: -6px; }
+.frame.drop-after::after { right: -6px; }
+.reorder-help { margin: 6px 16px 0; color: var(--muted); font-size: 13px; }
 
 main { padding: 18px 16px 0; max-width: 520px; margin: 0 auto; display: grid; gap: 22px; }
 
 /* the slide mount round the preview, like the tag itself */
 .mount { background: var(--cream); color: #2a2420; border-radius: 18px; padding: 10px 14px 12px; box-shadow: 0 18px 40px rgba(0,0,0,.45); }
-.mount-top { display: flex; justify-content: space-between; font: 700 11px/1 var(--din); letter-spacing: .16em; color: #8a7d6a; padding: 2px 2px 8px; }
-.mount-top span:first-child { color: var(--red); }
+.mount-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font: 700 11px/1 var(--din); letter-spacing: .16em; color: #8a7d6a; padding: 2px 2px 8px; }
+.mount-top > span:first-child { color: var(--red); }
+.clear-frame {
+  flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center;
+  padding: 0; border: 0; border-radius: 50%; background: #b91c1c; color: #fff;
+}
+.clear-frame:hover { background: #991b1b; }
+.clear-frame:focus-visible { outline: 2px solid #2a2420; outline-offset: 2px; }
+.clear-frame span { width: 16px; height: 3px; border-radius: 2px; background: currentColor; }
+body.busy .clear-frame { opacity: .5; cursor: default; }
 .window { position: relative; background: #000; border-radius: 4px; overflow: hidden; aspect-ratio: 1; }
 .window canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
 .mount-bottom { display: flex; align-items: center; gap: 10px; padding-top: 10px; font: 700 13px/1 var(--din); letter-spacing: .06em; text-transform: uppercase; }

@@ -29,6 +29,10 @@ Choose **Name Badge** under **Darkroom presets** to add a name, phone number, em
 Pick a font and background colour from the six display inks, then select **Use badge**. To edit it later,
 select the same slide and open **Name Badge** again.
 
+Drag a slide's grip to another position in the film strip. Hold it near either edge to scroll to more slots.
+With a keyboard, focus a slide and press **Shift + Left Arrow** or **Shift + Right Arrow**.
+The slides in between shift by one slot, and the new order is saved for the next send to the tag.
+
 ## Privacy
 
 Everything runs in your browser. The API key and settings live in this browser's local storage and are sent only to
