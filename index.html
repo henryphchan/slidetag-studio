@@ -86,6 +86,30 @@
     </form>
   </dialog>
 
+  <dialog id="nameBadge" aria-labelledby="nameBadgeTitle">
+    <form>
+      <h2 id="nameBadgeTitle">Name Badge</h2>
+      <fieldset>
+        <legend>Badge details</legend>
+        <div class="two">
+          <label>First name <input name="firstName" maxlength="32" autofocus></label>
+          <label>Last name <input name="lastName" maxlength="32"></label>
+        </div>
+        <label>Phone number <input name="phone" type="tel" maxlength="32"></label>
+        <label>Email <input name="email" type="email" maxlength="80"></label>
+        <label>Notes <textarea name="notes" maxlength="120" rows="3"></textarea></label>
+        <div class="two">
+          <label>Font colour <select name="fontColor"></select></label>
+          <label>Background colour <select name="backgroundColor"></select></label>
+        </div>
+      </fieldset>
+      <div class="row">
+        <button type="button" class="ghost">Cancel</button>
+        <button type="submit" class="primary">Use badge</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="settings">
     <form id="settingsForm">
       <h2>Settings</h2>

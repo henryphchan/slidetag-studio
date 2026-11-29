@@ -134,6 +134,110 @@ ink.fillStyle = INK.black; ink.font = '800 46px ' + FONTS.display; ink.textAlign
 TITLE.split('\\n').forEach((l, i) => ink.fillText(l, 120, t + 22 + i * 46));
 ink.fillStyle = INK.white; ink.font = '13px ' + FONTS.din; ink.fillText(SUB.toUpperCase(), 120, t + 126);
 return { caption: 'Headline' };` },
+  {
+    id: 'name-badge', name: 'Name Badge', code: String.raw`
+const badge = data.badge;
+if (!badge) return { caption: '' };
+
+const left = 14, width = W - left * 2, bottom = AREA.bottom - 10;
+const family = 'Arial, sans-serif';
+const foreground = INK[badge.fontColor] || INK.black;
+const background = INK[badge.backgroundColor] || INK.yellow;
+let y = AREA.top + 10;
+ink.fillStyle = foreground;
+ink.textBaseline = 'top';
+
+/**
+ * Wraps text to the badge width, splitting words that are wider than a line.
+ *
+ * @param {string} text The text to wrap using the current font.
+ * @returns {string[]} Lines that fit in the badge.
+ */
+function wrap(text) {
+  const lines = [];
+  for (const paragraph of text.split(/\r?\n/)) {
+    let line = '';
+    for (const word of paragraph.match(/\S+/g) || []) {
+      const next = line ? line + ' ' + word : word;
+      if (ink.measureText(next).width <= width) { line = next; continue; }
+      if (line) lines.push(line);
+      line = '';
+      for (const char of word) {
+        if (line && ink.measureText(line + char).width > width) {
+          lines.push(line);
+          line = '';
+        }
+        line += char;
+      }
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+/**
+ * Draws a section heading and advances the text cursor.
+ *
+ * @param {string} label The section heading.
+ */
+function heading(label) {
+  ink.font = 'bold 13px ' + family;
+  ink.fillText(label, left, y, width);
+  y += 16;
+}
+
+ink.font = 'bold 26px ' + family;
+for (const name of [badge.firstName, badge.lastName].filter(Boolean)) {
+  ink.fillText(name, left, y, width);
+  y += 25;
+}
+if (y > AREA.top + 10 && (badge.phone || badge.email || badge.notes)) {
+  ink.fillRect(left, y + 1, width, 2);
+  y += 9;
+}
+
+if (badge.phone || badge.email) {
+  heading('CONTACT');
+  ink.font = '16px ' + family;
+  if (badge.phone) { ink.fillText(badge.phone, left, y, width); y += 17; }
+  if (badge.email) {
+    const [firstLine, ...rest] = wrap(badge.email);
+    ink.fillText(firstLine, left, y, width);
+    y += 17;
+    if (rest.length) { ink.fillText(rest.join(''), left, y, width); y += 17; }
+  }
+  y += 6;
+}
+
+if (badge.notes) {
+  heading('NOTES');
+  let size, lines, limit;
+  for (size = 15; size >= 12; size--) {
+    ink.font = size + 'px ' + family;
+    lines = wrap(badge.notes);
+    limit = Math.max(0, Math.floor((bottom - y) / (size + 1)));
+    if (lines.length <= limit || size === 12) break;
+  }
+  if (limit && lines.length > limit) {
+    const last = Array.from(lines[limit - 1]);
+    while (last.length && ink.measureText(last.join('') + '…').width > width) last.pop();
+    lines[limit - 1] = last.join('').trimEnd() + '…';
+  }
+  for (const line of lines.slice(0, limit)) {
+    ink.fillText(line, left, y, width);
+    y += size + 1;
+  }
+}
+
+// Threshold text coverage before filling the background so edges use only the two selected inks.
+const layer = ink.getImageData(0, AREA.top, W, AREA.height);
+for (let i = 3; i < layer.data.length; i += 4) layer.data[i] = layer.data[i] >= 128 ? 255 : 0;
+ink.putImageData(layer, 0, AREA.top);
+ink.globalCompositeOperation = 'destination-over';
+ink.fillStyle = background;
+ink.fillRect(0, AREA.top, W, AREA.height);
+ink.globalCompositeOperation = 'source-over';
+return { caption: '' };` },
 ];
 
 export const BLANK = `ink.fillStyle = INK.white; ink.textAlign = 'center'; ink.font = '12px ' + FONTS.din;

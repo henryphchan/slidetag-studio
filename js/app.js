@@ -1,4 +1,4 @@
-import { SLOT_BUDGET, SIZE } from './protocol.js';
+import { INKS, SLOT_BUDGET, SIZE } from './protocol.js';
 import { fit, previewData, toB64, fromB64 } from './render.js';
 import { Tag, supported } from './ble.js';
 import { TEMPLATES, BLANK } from './templates.js';
@@ -16,8 +16,12 @@ const store = {
 
 const DEFAULTS = { owner: '', label: 'MY CAR KEYS', place: '', lat: null, lon: null, method: 'MoonsightingCommittee', madhab: 'shafi',
   hijriAdjust: 0, film: true, apiKey: '', model: 'claude-opus-5-5', effort: 'medium', style: '', chunk: 180 };
+const BADGE_DEFAULTS = { firstName: '', lastName: '', phone: '', email: '', notes: '', fontColor: 'black', backgroundColor: 'yellow' };
+const starterTemplates = TEMPLATES.filter((template) => template.id !== 'name-badge');
 let settings = { ...DEFAULTS, ...store.get('sts.settings', {}) };
-let slots = store.get('sts.slots', null) || Array.from({ length: COUNT }, (_, i) => ({ code: (TEMPLATES[i] || {}).code || BLANK, name: (TEMPLATES[i] || {}).name || 'Empty' }));
+let slots = store.get('sts.slots', null) || Array.from({ length: COUNT }, (_, i) => ({
+  code: starterTemplates[i]?.code || BLANK, name: starterTemplates[i]?.name || 'Empty',
+}));
 let current = 0, day = 'today', facts = null, busy = false;
 const photos = {}; // slot -> ImageBitmap (rebuilt from stored data URLs)
 let photoImporting = false;
@@ -59,7 +63,7 @@ function runCode(code, data, caption) {
 
 async function render(i) {
   const s = slots[i];
-  const data = { ...facts, slot: i + 1, total: COUNT, film: settings.film, photo: photos[i] || null };
+  const data = { ...facts, slot: i + 1, total: COUNT, film: settings.film, photo: photos[i] || null, badge: s.badge };
   const out = await runCode(s.code, data, s.caption);
   const r = fit(new Uint8ClampedArray(out.art), new Uint8ClampedArray(out.ink), out.dither || {});
   s.idx = toB64(r.idx); s.size = r.size; s.fits = r.fits; s.caption = out.caption; s.error = null;
@@ -117,12 +121,52 @@ function drawEditor() {
   $('#prompt').placeholder = s.prompt ? `Last: ${s.prompt}` : 'Describe this frame. e.g. "a ray-traced chrome key on a chequerboard at sunset"';
 }
 
+/**
+ * Edits the selected frame's badge details and develops the badge on submission.
+ *
+ * @param {{name: string, code: string}} template The badge preset.
+ */
+function openNameBadge(template) {
+  const slot = current;
+  const frame = slots[slot];
+  const dialog = $('#nameBadge');
+  const form = dialog.querySelector('form');
+  const fields = form.elements;
+  for (const [key, fallback] of Object.entries(BADGE_DEFAULTS)) {
+    fields.namedItem(key).value = frame.badge?.[key] ?? fallback;
+  }
+
+  const font = fields.namedItem('fontColor');
+  const background = fields.namedItem('backgroundColor');
+  form.oninput = () => background.setCustomValidity('');
+  background.setCustomValidity('');
+  form.querySelector('button[type="button"]').onclick = () => dialog.close();
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (font.value === background.value) {
+      background.setCustomValidity('Choose a different background colour so the text is visible.');
+      background.reportValidity();
+      return;
+    }
+    const badge = Object.fromEntries(Object.keys(BADGE_DEFAULTS).map((key) => [key, fields.namedItem(key).value.trim()]));
+    Object.assign(frame, { badge, code: template.code, name: template.name, prompt: null });
+    dialog.close();
+    await renderSafe(slot);
+  };
+  dialog.showModal();
+}
+
 async function useTemplate(t) {
   if (t.id === 'photo') {
     if (!photoImporting) $('#photoInput').click();
     return;
   }
+  if (t.id === 'name-badge') {
+    if (!photoImporting) openNameBadge(t);
+    return;
+  }
   const s = slots[current];
+  delete s.badge;
   s.code = t.code; s.name = t.name; s.prompt = null;
   await renderSafe(current);
 }
@@ -151,6 +195,7 @@ async function loadPhoto(file) {
     const template = TEMPLATES.find((t) => t.id === 'photo');
     photos[slot]?.close();
     photos[slot] = bitmap;
+    delete target.badge;
     Object.assign(target, { photo, name: template.name, code: template.code, prompt: null });
     await renderSafe(slot);
   } catch {
@@ -247,6 +292,9 @@ function locate() {
 // ---------- boot ----------
 async function boot() {
   $('#model').innerHTML = MODELS.map((m) => `<option value="${m.id}">${m.name}</option>`).join('');
+  for (const select of $('#nameBadge').querySelectorAll('select')) {
+    select.replaceChildren(...INKS.map((ink) => new Option(ink[0].toUpperCase() + ink.slice(1), ink)));
+  }
   $('#templates').innerHTML = TEMPLATES.map((t) => `<button type="button" data-t="${t.id}">${t.name}</button>`).join('');
   $('#templates').onclick = (e) => { const t = TEMPLATES.find((x) => x.id === e.target.dataset.t); if (t && !busy) useTemplate(t); };
   $('#ask').onclick = () => !busy && askClaude();
@@ -259,6 +307,7 @@ async function boot() {
   };
   $('#clear').onclick = async () => {
     Object.assign(slots[current], { code: BLANK, name: 'Empty', prompt: null, photo: null });
+    delete slots[current].badge;
     photos[current]?.close();
     delete photos[current];
     await renderSafe(current);
